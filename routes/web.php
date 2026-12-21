@@ -12,6 +12,7 @@ use Illuminate\Support\Facades\Route;
 Route::get('/sitemap.xml', [SeoController::class, 'sitemap'])->name('seo.sitemap');
 Route::get('/robots.txt', [SeoController::class, 'robots'])->name('seo.robots');
 Route::get('/datacx-bridge.js', [DataCxBridgeController::class, 'script'])->name('datacx.bridge');
+Route::post('/datacx-track', [DataCxBridgeController::class, 'track'])->name('datacx.track');
 
 // Admin authentication
 Route::get('/admin/login', [AdminAuthController::class, 'showLogin'])->name('login');

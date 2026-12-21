@@ -21,6 +21,7 @@ class AdminPageController extends Controller
         'robots.txt',
         'up',
         'datacx-bridge.js',
+        'datacx-track',
     ];
 
     public function index(): View

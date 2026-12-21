@@ -8,6 +8,7 @@ use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
 class LandingCmsTest extends TestCase
@@ -65,11 +66,30 @@ class LandingCmsTest extends TestCase
         $response->assertOk();
         $response->assertSee('datacx-bridge.js', false);
 
-        // 4. DataCX bridge script contains global key & endpoint
+        // 4. DataCX bridge script posts to same-origin /datacx-track without exposing key
         $bridge = $this->get('/datacx-bridge.js');
         $bridge->assertOk();
-        $bridge->assertSee('Basic MXBkb0tCZmc1NUtIU3A5dFNHOTY4UnJHcmF1Og==', false);
-        $bridge->assertSee('https://cdp.d8a.cx/v1/track', false);
+        $bridge->assertSee('/datacx-track', false);
+        $bridge->assertDontSee('MXBkb0tCZmc1NUtIU3A5dFNHOTY4UnJHcmF1Og==', false);
+
+        // 4b. /datacx-track proxies to DataCX endpoint with global Basic key
+        Http::fake([
+            'https://cdp.d8a.cx/v1/track' => Http::response(['status' => 'ok'], 200),
+        ]);
+
+        $this->postJson('/datacx-track', [
+            'properties' => ['email' => 'test@taxsutra.com'],
+            'event' => 'contact_us_form_submitted',
+            'type' => 'track',
+            'anonymousId' => '3d4fd1c8-3dbf-4603-ba76-164402b29d55',
+            'sentAt' => '2026-12-21T12:00:00.000Z',
+        ])->assertOk()->assertJson(['ok' => true]);
+
+        Http::assertSent(function ($request) {
+            return $request->url() === 'https://cdp.d8a.cx/v1/track'
+                && $request->hasHeader('authorization', 'Basic MXBkb0tCZmc1NUtIU3A5dFNHOTY4UnJHcmF1Og==')
+                && $request->hasHeader('anonymousid', base64_encode('3d4fd1c8-3dbf-4603-ba76-164402b29d55'));
+        });
 
         // 5. Dynamic sitemap.xml includes the page
         $sitemap = $this->get('/sitemap.xml');

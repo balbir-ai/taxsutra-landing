@@ -3,7 +3,10 @@
 namespace App\Http\Controllers;
 
 use App\Models\Setting;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Support\Facades\Http;
 
 class DataCxBridgeController extends Controller
 {
@@ -11,7 +14,6 @@ class DataCxBridgeController extends Controller
     {
         $enabled = Setting::getValue('datacx_enabled', '1') === '1';
         $rawKey = trim((string) Setting::getValue('datacx_key', ''));
-        $endpoint = trim((string) Setting::getValue('datacx_endpoint', 'https://cdp.d8a.cx/v1/track'));
         $eventName = trim((string) Setting::getValue('datacx_event_name', 'landing_page_form_submitted'));
 
         if (!$enabled || $rawKey === '') {
@@ -21,11 +23,8 @@ class DataCxBridgeController extends Controller
             ]);
         }
 
-        $authHeader = stripos($rawKey, 'Basic ') === 0 ? $rawKey : 'Basic ' . $rawKey;
-
         $config = json_encode([
-            'endpoint' => $endpoint,
-            'auth' => $authHeader,
+            'trackUrl' => url('/datacx-track'),
             'eventName' => $eventName,
         ], JSON_UNESCAPED_SLASHES);
 
@@ -203,17 +202,11 @@ class DataCxBridgeController extends Controller
     };
 
     try {
-      const response = await fetch(CONFIG.endpoint, {
+      const response = await fetch(CONFIG.trackUrl, {
         method: 'POST',
-        mode: 'cors',
-        credentials: 'include',
         headers: {
           'accept': 'application/json',
-          'accept-language': navigator.language || 'en-US,en;q=0.9',
-          'anonymousid': btoa(anonymousId),
-          'authorization': CONFIG.auth,
           'content-type': 'application/json;charset=UTF-8',
-          'sentat': nowIso,
         },
         body: JSON.stringify(payload),
       });
@@ -240,5 +233,45 @@ JS;
             'Content-Type' => 'application/javascript; charset=UTF-8',
             'Cache-Control' => 'no-store, no-cache, must-revalidate',
         ]);
+    }
+
+    public function track(Request $request): JsonResponse
+    {
+        $enabled = Setting::getValue('datacx_enabled', '1') === '1';
+        $rawKey = trim((string) Setting::getValue('datacx_key', ''));
+        $endpoint = trim((string) Setting::getValue('datacx_endpoint', 'https://cdp.d8a.cx/v1/track'));
+
+        if (!$enabled || $rawKey === '') {
+            return response()->json(['error' => 'DataCX integration is not configured.'], 422);
+        }
+
+        $payload = $request->json()->all();
+        if (empty($payload)) {
+            return response()->json(['error' => 'Invalid JSON payload.'], 400);
+        }
+
+        $authHeader = stripos($rawKey, 'Basic ') === 0 ? $rawKey : 'Basic ' . $rawKey;
+        $anonymousId = (string) ($payload['anonymousId'] ?? '');
+        $sentAt = (string) ($payload['sentAt'] ?? now()->toIso8601String());
+
+        $response = Http::timeout(15)
+            ->withHeaders([
+                'accept' => 'application/json',
+                'accept-language' => $request->header('Accept-Language', 'en-US,en;q=0.9'),
+                'anonymousid' => base64_encode($anonymousId),
+                'authorization' => $authHeader,
+                'content-type' => 'application/json;charset=UTF-8',
+                'sentat' => $sentAt,
+            ])
+            ->post($endpoint, $payload);
+
+        if ($response->failed()) {
+            return response()->json([
+                'error' => 'DataCX upstream error',
+                'status' => $response->status(),
+            ], 502);
+        }
+
+        return response()->json(['ok' => true], 200);
     }
 }
