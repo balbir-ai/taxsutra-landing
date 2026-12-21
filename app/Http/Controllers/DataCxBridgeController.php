@@ -7,6 +7,8 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
+use Throwable;
 
 class DataCxBridgeController extends Controller
 {
@@ -254,21 +256,36 @@ JS;
         $anonymousId = (string) ($payload['anonymousId'] ?? '');
         $sentAt = (string) ($payload['sentAt'] ?? now()->toIso8601String());
 
-        $response = Http::timeout(15)
-            ->withHeaders([
-                'accept' => 'application/json',
-                'accept-language' => $request->header('Accept-Language', 'en-US,en;q=0.9'),
-                'anonymousid' => base64_encode($anonymousId),
-                'authorization' => $authHeader,
-                'content-type' => 'application/json;charset=UTF-8',
-                'sentat' => $sentAt,
-            ])
-            ->post($endpoint, $payload);
+        try {
+            $response = Http::timeout(15)
+                ->asJson()
+                ->withHeaders([
+                    'accept' => 'application/json',
+                    'accept-language' => $request->header('Accept-Language', 'en-US,en;q=0.9'),
+                    'anonymousid' => base64_encode($anonymousId),
+                    'authorization' => $authHeader,
+                    'sentat' => $sentAt,
+                ])
+                ->post($endpoint, $payload);
 
-        if ($response->failed()) {
+            if ($response->failed()) {
+                Log::warning('DataCX upstream error', [
+                    'status' => $response->status(),
+                    'body' => $response->body(),
+                ]);
+
+                return response()->json([
+                    'error' => 'DataCX upstream error',
+                    'status' => $response->status(),
+                    'details' => $response->body(),
+                ], 502);
+            }
+        } catch (Throwable $e) {
+            Log::error('DataCX connection error', ['message' => $e->getMessage()]);
+
             return response()->json([
-                'error' => 'DataCX upstream error',
-                'status' => $response->status(),
+                'error' => 'DataCX connection error',
+                'details' => $e->getMessage(),
             ], 502);
         }
 
