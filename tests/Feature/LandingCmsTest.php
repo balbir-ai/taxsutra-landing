@@ -91,6 +91,22 @@ class LandingCmsTest extends TestCase
                 && $request->hasHeader('anonymousid', base64_encode('3d4fd1c8-3dbf-4603-ba76-164402b29d55'));
         });
 
+        // 4c. Raw DataCX write key is automatically base64-encoded with trailing colon
+        Setting::setValue('datacx_key', '1pdoKBfg55KHSp9tSG968RrGrau');
+
+        $this->postJson('/datacx-track', [
+            'properties' => ['email' => 'raw@taxsutra.com'],
+            'event' => 'contact_us_form_submitted',
+            'type' => 'track',
+            'anonymousId' => '3d4fd1c8-3dbf-4603-ba76-164402b29d55',
+            'sentAt' => '2026-12-21T12:00:00.000Z',
+        ])->assertOk()->assertJson(['ok' => true]);
+
+        Http::assertSent(function ($request) {
+            return $request->url() === 'https://cdp.d8a.cx/v1/track'
+                && $request->hasHeader('authorization', 'Basic MXBkb0tCZmc1NUtIU3A5dFNHOTY4UnJHcmF1Og==');
+        });
+
         // 5. Dynamic sitemap.xml includes the page
         $sitemap = $this->get('/sitemap.xml');
         $sitemap->assertOk();

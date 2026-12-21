@@ -252,7 +252,7 @@ JS;
             return response()->json(['error' => 'Invalid JSON payload.'], 400);
         }
 
-        $authHeader = stripos($rawKey, 'Basic ') === 0 ? $rawKey : 'Basic ' . $rawKey;
+        $authHeader = $this->formatAuthHeader($rawKey);
         $anonymousId = (string) ($payload['anonymousId'] ?? '');
         $sentAt = (string) ($payload['sentAt'] ?? now()->toIso8601String());
 
@@ -290,5 +290,23 @@ JS;
         }
 
         return response()->json(['ok' => true], 200);
+    }
+
+    private function formatAuthHeader(string $rawKey): string
+    {
+        $rawKey = trim($rawKey, " \t\n\r\0\x0B\"'");
+
+        if (stripos($rawKey, 'Basic ') === 0) {
+            return $rawKey;
+        }
+
+        $decoded = base64_decode($rawKey, true);
+        if ($decoded !== false && base64_encode($decoded) === $rawKey && str_contains($decoded, ':')) {
+            return 'Basic ' . $rawKey;
+        }
+
+        $credentials = str_contains($rawKey, ':') ? $rawKey : $rawKey . ':';
+
+        return 'Basic ' . base64_encode($credentials);
     }
 }
