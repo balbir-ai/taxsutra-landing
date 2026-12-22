@@ -138,7 +138,9 @@ class DataCxBridgeController extends Controller
       }
     });
 
-    const eventName = form.dataset.datacxEvent || CONFIG.eventName;
+    const formId = (form.getAttribute('id') || '').trim();
+    const formName = (form.getAttribute('name') || '').trim();
+    const eventName = form.dataset.datacxEvent || formId || formName || CONFIG.eventName;
     const nowIso = new Date().toISOString();
     const anonymousId = getAnonymousId();
     const email = properties.email || properties.work_email || '';
