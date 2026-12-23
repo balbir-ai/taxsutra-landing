@@ -78,16 +78,16 @@ class LandingCmsTest extends TestCase
             'https://cdp.d8a.cx/v1/track' => Http::response(['status' => 'ok'], 200),
         ]);
 
-        $this->postJson('/datacx-track', [
-            'properties' => ['email' => 'test@taxsutra.com'],
-            'event' => 'contact_us_form_submitted',
-            'type' => 'track',
-            'anonymousId' => '3d4fd1c8-3dbf-4603-ba76-164402b29d55',
-            'sentAt' => '2026-12-21T12:00:00.000Z',
-        ])->assertOk()->assertJson(['ok' => true]);
+        $rawPayload = '{"properties":{"email":"test@taxsutra.com"},"event":"leadForm","type":"track","context":{"campaign":{}},"anonymousId":"3d4fd1c8-3dbf-4603-ba76-164402b29d55","sentAt":"2026-12-21T12:00:00.000Z"}';
+
+        $this->call('POST', '/datacx-track', [], [], [], [
+            'CONTENT_TYPE' => 'application/json',
+            'HTTP_ACCEPT' => 'application/json',
+        ], $rawPayload)->assertOk()->assertJson(['ok' => true, 'upstream_status' => 200]);
 
         Http::assertSent(function ($request) {
             return $request->url() === 'https://cdp.d8a.cx/v1/track'
+                && str_contains($request->body(), '"campaign":{}')
                 && $request->hasHeader('authorization', 'Basic MXBkb0tCZmc1NUtIU3A5dFNHOTY4UnJHcmF1Og==')
                 && $request->hasHeader('anonymousid', base64_encode('3d4fd1c8-3dbf-4603-ba76-164402b29d55'));
         });

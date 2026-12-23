@@ -249,8 +249,9 @@ JS;
             return response()->json(['error' => 'DataCX integration is not configured.'], 422);
         }
 
-        $payload = $request->json()->all();
-        if (empty($payload)) {
+        $rawBody = $request->getContent();
+        $payload = json_decode($rawBody, true);
+        if (!is_array($payload) || empty($payload)) {
             return response()->json(['error' => 'Invalid JSON payload.'], 400);
         }
 
@@ -259,16 +260,25 @@ JS;
         $sentAt = (string) ($payload['sentAt'] ?? now()->toIso8601String());
 
         try {
+            $headers = [
+                'accept' => 'application/json',
+                'accept-language' => $request->header('Accept-Language', 'en-US,en;q=0.9'),
+                'anonymousid' => base64_encode($anonymousId),
+                'authorization' => $authHeader,
+                'sentat' => $sentAt,
+            ];
+
+            if ($request->header('Origin')) {
+                $headers['origin'] = $request->header('Origin');
+            }
+            if ($request->header('Referer')) {
+                $headers['referer'] = $request->header('Referer');
+            }
+
             $response = Http::timeout(15)
-                ->asJson()
-                ->withHeaders([
-                    'accept' => 'application/json',
-                    'accept-language' => $request->header('Accept-Language', 'en-US,en;q=0.9'),
-                    'anonymousid' => base64_encode($anonymousId),
-                    'authorization' => $authHeader,
-                    'sentat' => $sentAt,
-                ])
-                ->post($endpoint, $payload);
+                ->withHeaders($headers)
+                ->withBody($rawBody, 'application/json;charset=UTF-8')
+                ->post($endpoint);
 
             if ($response->failed()) {
                 Log::warning('DataCX upstream error', [
@@ -291,7 +301,11 @@ JS;
             ], 502);
         }
 
-        return response()->json(['ok' => true], 200);
+        return response()->json([
+            'ok' => true,
+            'upstream_status' => $response->status(),
+            'upstream_body' => $response->body(),
+        ], 200);
     }
 
     private function formatAuthHeader(string $rawKey): string
