@@ -16,6 +16,7 @@ class DataCxBridgeController extends Controller
     {
         $enabled = Setting::getValue('datacx_enabled', '1') === '1';
         $rawKey = trim((string) Setting::getValue('datacx_key', ''));
+        $endpoint = trim((string) Setting::getValue('datacx_endpoint', 'https://cdp.d8a.cx/v1/track'));
         $eventName = trim((string) Setting::getValue('datacx_event_name', 'landing_page_form_submitted'));
 
         if (!$enabled || $rawKey === '') {
@@ -26,6 +27,8 @@ class DataCxBridgeController extends Controller
         }
 
         $config = json_encode([
+            'endpoint' => $endpoint,
+            'auth' => $this->formatAuthHeader($rawKey),
             'trackUrl' => url('/datacx-track'),
             'eventName' => $eventName,
         ], JSON_UNESCAPED_SLASHES);
@@ -161,6 +164,7 @@ class DataCxBridgeController extends Controller
           action_name: eventName + '_identified',
         },
         sessionId: getSessionId(),
+        sessionStart: true,
         app: {
           name: 'RudderLabs JavaScript SDK',
           namespace: 'com.rudderlabs.javascript',
@@ -206,14 +210,33 @@ class DataCxBridgeController extends Controller
     };
 
     try {
-      const response = await fetch(CONFIG.trackUrl, {
-        method: 'POST',
-        headers: {
-          'accept': 'application/json',
-          'content-type': 'application/json;charset=UTF-8',
-        },
-        body: JSON.stringify(payload),
-      });
+      const serialized = JSON.stringify(payload);
+      let response;
+      try {
+        response = await fetch(CONFIG.endpoint, {
+          method: 'POST',
+          mode: 'cors',
+          credentials: 'omit',
+          headers: {
+            'accept': 'application/json',
+            'accept-language': navigator.language || 'en-US,en;q=0.9',
+            'anonymousid': btoa(anonymousId),
+            'authorization': CONFIG.auth,
+            'content-type': 'application/json;charset=UTF-8',
+            'sentat': nowIso,
+          },
+          body: serialized,
+        });
+      } catch (_corsOrNetworkErr) {
+        response = await fetch(CONFIG.trackUrl, {
+          method: 'POST',
+          headers: {
+            'accept': 'application/json',
+            'content-type': 'application/json;charset=UTF-8',
+          },
+          body: serialized,
+        });
+      }
 
       if (!response.ok) {
         throw new Error('HTTP ' + response.status);
@@ -268,6 +291,9 @@ JS;
                 'sentat' => $sentAt,
             ];
 
+            if ($request->userAgent()) {
+                $headers['user-agent'] = $request->userAgent();
+            }
             if ($request->header('Origin')) {
                 $headers['origin'] = $request->header('Origin');
             }

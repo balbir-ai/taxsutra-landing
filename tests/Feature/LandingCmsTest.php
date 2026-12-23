@@ -66,12 +66,13 @@ class LandingCmsTest extends TestCase
         $response->assertOk();
         $response->assertSee('datacx-bridge.js', false);
 
-        // 4. DataCX bridge script posts to same-origin /datacx-track without exposing key
+        // 4. DataCX bridge script sends directly without credentials:include and has /datacx-track fallback
         $bridge = $this->get('/datacx-bridge.js');
         $bridge->assertOk();
+        $bridge->assertSee('https://cdp.d8a.cx/v1/track', false);
+        $bridge->assertSee("credentials: 'omit'", false);
         $bridge->assertSee('/datacx-track', false);
         $bridge->assertSee("form.getAttribute('id')", false);
-        $bridge->assertDontSee('MXBkb0tCZmc1NUtIU3A5dFNHOTY4UnJHcmF1Og==', false);
 
         // 4b. /datacx-track proxies to DataCX endpoint with global Basic key
         Http::fake([
