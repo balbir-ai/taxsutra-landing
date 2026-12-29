@@ -29,7 +29,7 @@ class DataCxBridgeController extends Controller
         $config = json_encode([
             'endpoint' => $endpoint,
             'auth' => $this->formatAuthHeader($rawKey),
-            'trackUrl' => url('/datacx-track'),
+            'trackUrl' => '/datacx-track',
             'eventName' => $eventName,
         ], JSON_UNESCAPED_SLASHES);
 

@@ -41,7 +41,7 @@ class LandingPageController extends Controller
         $html = File::get($page->filePath());
 
         if ($this->isDataCxActive()) {
-            $scriptTag = '<script src="' . e(url('/datacx-bridge.js')) . '" defer></script>';
+            $scriptTag = '<script src="/datacx-bridge.js" defer></script>';
             if (stripos($html, '</body>') !== false) {
                 $html = preg_replace('/<\/body>/i', $scriptTag . "\n</body>", $html, 1);
             } else {
