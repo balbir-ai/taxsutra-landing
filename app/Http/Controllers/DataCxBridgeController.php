@@ -26,8 +26,11 @@ class DataCxBridgeController extends Controller
             ]);
         }
 
+        $pageEndpoint = preg_replace('/\/track$/i', '/page', $endpoint) ?: $endpoint;
+
         $config = json_encode([
             'endpoint' => $endpoint,
+            'pageEndpoint' => $pageEndpoint,
             'auth' => $this->formatAuthHeader($rawKey),
             'trackUrl' => '/datacx-track',
             'eventName' => $eventName,
@@ -115,6 +118,174 @@ class DataCxBridgeController extends Controller
     }
   }
 
+  function buildContext(traits) {
+    const refUrl = document.referrer || '';
+    let refDomain = '';
+    try {
+      refDomain = refUrl ? new URL(refUrl).hostname : '';
+    } catch (_) {}
+
+    return {
+      traits: traits || {},
+      sessionId: getSessionId(),
+      sessionStart: true,
+      app: {
+        name: 'RudderLabs JavaScript SDK',
+        namespace: 'com.rudderlabs.javascript',
+        version: '3.37.1',
+        installType: 'cdn',
+      },
+      library: {
+        name: 'RudderLabs JavaScript SDK',
+        version: '3.37.1',
+        snippetVersion: '3.0.3',
+        variant: 'modern',
+      },
+      userAgent: navigator.userAgent,
+      os: { name: '', version: '' },
+      locale: navigator.language || 'en-US',
+      screen: {
+        width: window.screen.width,
+        height: window.screen.height,
+        density: window.devicePixelRatio || 1,
+        innerWidth: window.innerWidth,
+        innerHeight: window.innerHeight,
+      },
+      campaign: getUtmParams(),
+      page: {
+        path: window.location.pathname,
+        referrer: refUrl,
+        referring_domain: refDomain,
+        search: window.location.search,
+        title: document.title,
+        url: window.location.href,
+        tab_url: window.location.href,
+        initial_referrer: refUrl || '\$direct',
+        initial_referring_domain: refDomain,
+      },
+      timezone: getTimezoneOffsetString(),
+    };
+  }
+
+  function getSavedUserId() {
+    try {
+      return localStorage.getItem('taxsutra_datacx_user_id') || '';
+    } catch (_) {
+      return '';
+    }
+  }
+
+  function saveUserId(id) {
+    if (!id) return;
+    try {
+      localStorage.setItem('taxsutra_datacx_user_id', id);
+    } catch (_) {}
+  }
+
+  async function sendToDataCx(targetUrl, payload) {
+    const serialized = JSON.stringify(payload);
+    try {
+      return await fetch(targetUrl, {
+        method: 'POST',
+        mode: 'cors',
+        credentials: 'omit',
+        keepalive: true,
+        headers: {
+          'accept': 'application/json',
+          'accept-language': navigator.language || 'en-US,en;q=0.9',
+          'anonymousid': btoa(payload.anonymousId),
+          'authorization': CONFIG.auth,
+          'content-type': 'application/json;charset=UTF-8',
+          'sentat': payload.sentAt,
+        },
+        body: serialized,
+      });
+    } catch (_corsOrNetworkErr) {
+      return await fetch(CONFIG.trackUrl, {
+        method: 'POST',
+        keepalive: true,
+        headers: {
+          'accept': 'application/json',
+          'content-type': 'application/json;charset=UTF-8',
+        },
+        body: serialized,
+      });
+    }
+  }
+
+  function sendPageView() {
+    const nowIso = new Date().toISOString();
+    const anonymousId = getAnonymousId();
+    const userId = getSavedUserId();
+    const context = buildContext(userId ? { email: userId } : {});
+    sendToDataCx(CONFIG.pageEndpoint, {
+      type: 'page',
+      name: document.title,
+      properties: context.page,
+      channel: 'web',
+      context,
+      originalTimestamp: nowIso,
+      messageId: uuidv4(),
+      userId,
+      anonymousId,
+      integrations: { All: true },
+      sentAt: nowIso,
+    }).catch(() => {});
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', sendPageView, { once: true });
+  } else {
+    sendPageView();
+  }
+
+  document.addEventListener('click', (event) => {
+    const target = event.target instanceof Element ? event.target : null;
+    if (!target) return;
+    const el = target.closest('a, button:not([type="submit"]), [role="button"], summary, [data-datacx-cta]');
+    if (!el || el.dataset.datacxIgnore === 'true') return;
+
+    const tag = el.tagName.toLowerCase();
+    const isCta = el.classList.contains('btn') || el.hasAttribute('data-datacx-cta') || el.classList.contains('topic-card') || el.classList.contains('panel-link');
+    const defaultEvent = isCta ? 'cta_clicked' : (tag === 'button' || el.getAttribute('role') === 'button' ? 'button_clicked' : 'link_clicked');
+    const eventName = el.dataset.datacxEvent || defaultEvent;
+
+    const props = {
+      text: (el.innerText || el.textContent || el.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim().slice(0, 150),
+      href: el.getAttribute('href') || '',
+      element_id: el.getAttribute('id') || '',
+      element_tag: tag,
+      page_path: window.location.pathname,
+      page_url: window.location.href,
+      page_title: document.title,
+    };
+
+    Object.keys(el.dataset || {}).forEach((k) => {
+      if (k !== 'datacxEvent' && k !== 'datacxIgnore' && k !== 'datacxCta') {
+        props[k] = el.dataset[k];
+      }
+    });
+
+    const nowIso = new Date().toISOString();
+    const anonymousId = getAnonymousId();
+    const userId = getSavedUserId();
+    const context = buildContext(userId ? { email: userId } : {});
+
+    sendToDataCx(CONFIG.endpoint, {
+      properties: props,
+      event: eventName,
+      type: 'track',
+      channel: 'web',
+      context,
+      originalTimestamp: nowIso,
+      messageId: uuidv4(),
+      userId,
+      anonymousId,
+      integrations: { All: true },
+      sentAt: nowIso,
+    }).catch(() => {});
+  }, true);
+
   document.addEventListener('submit', async (event) => {
     const form = event.target;
     if (!(form instanceof HTMLFormElement)) return;
@@ -147,60 +318,17 @@ class DataCxBridgeController extends Controller
     const nowIso = new Date().toISOString();
     const anonymousId = getAnonymousId();
     const email = properties.email || properties.work_email || '';
-    const refUrl = document.referrer || '';
-    let refDomain = '';
-    try {
-      refDomain = refUrl ? new URL(refUrl).hostname : '';
-    } catch (_) {}
+    if (email) saveUserId(email);
 
     const payload = {
       properties,
       event: eventName,
       type: 'track',
       channel: 'web',
-      context: {
-        traits: {
-          email,
-          action_name: eventName + '_identified',
-        },
-        sessionId: getSessionId(),
-        sessionStart: true,
-        app: {
-          name: 'RudderLabs JavaScript SDK',
-          namespace: 'com.rudderlabs.javascript',
-          version: '3.37.1',
-          installType: 'cdn',
-        },
-        library: {
-          name: 'RudderLabs JavaScript SDK',
-          version: '3.37.1',
-          snippetVersion: '3.0.3',
-          variant: 'modern',
-        },
-        userAgent: navigator.userAgent,
-        os: { name: '', version: '' },
-        locale: navigator.language || 'en-US',
-        screen: {
-          width: window.screen.width,
-          height: window.screen.height,
-          density: window.devicePixelRatio || 1,
-          innerWidth: window.innerWidth,
-          innerHeight: window.innerHeight,
-        },
-        campaign: getUtmParams(),
-        page: {
-          path: window.location.pathname,
-          referrer: refUrl,
-          referring_domain: refDomain,
-          search: window.location.search,
-          title: document.title,
-          url: window.location.href,
-          tab_url: window.location.href,
-          initial_referrer: refUrl || '\$direct',
-          initial_referring_domain: refDomain,
-        },
-        timezone: getTimezoneOffsetString(),
-      },
+      context: buildContext({
+        email,
+        action_name: eventName + '_identified',
+      }),
       originalTimestamp: nowIso,
       messageId: uuidv4(),
       userId: email || anonymousId,
@@ -210,33 +338,7 @@ class DataCxBridgeController extends Controller
     };
 
     try {
-      const serialized = JSON.stringify(payload);
-      let response;
-      try {
-        response = await fetch(CONFIG.endpoint, {
-          method: 'POST',
-          mode: 'cors',
-          credentials: 'omit',
-          headers: {
-            'accept': 'application/json',
-            'accept-language': navigator.language || 'en-US,en;q=0.9',
-            'anonymousid': btoa(anonymousId),
-            'authorization': CONFIG.auth,
-            'content-type': 'application/json;charset=UTF-8',
-            'sentat': nowIso,
-          },
-          body: serialized,
-        });
-      } catch (_corsOrNetworkErr) {
-        response = await fetch(CONFIG.trackUrl, {
-          method: 'POST',
-          headers: {
-            'accept': 'application/json',
-            'content-type': 'application/json;charset=UTF-8',
-          },
-          body: serialized,
-        });
-      }
+      const response = await sendToDataCx(CONFIG.endpoint, payload);
 
       if (!response.ok) {
         throw new Error('HTTP ' + response.status);
@@ -301,10 +403,14 @@ JS;
                 $headers['referer'] = $request->header('Referer');
             }
 
+            $targetEndpoint = ($payload['type'] ?? 'track') === 'page'
+                ? (preg_replace('/\/track$/i', '/page', $endpoint) ?: $endpoint)
+                : $endpoint;
+
             $response = Http::timeout(15)
                 ->withHeaders($headers)
                 ->withBody($rawBody, 'application/json;charset=UTF-8')
-                ->post($endpoint);
+                ->post($targetEndpoint);
 
             if ($response->failed()) {
                 Log::warning('DataCX upstream error', [

@@ -9,12 +9,14 @@ class Page extends Model
     protected $fillable = [
         'title',
         'slug',
+        'is_home',
         'file_name',
         'is_published',
         'include_in_sitemap',
     ];
 
     protected $casts = [
+        'is_home' => 'boolean',
         'is_published' => 'boolean',
         'include_in_sitemap' => 'boolean',
     ];
@@ -26,6 +28,6 @@ class Page extends Model
 
     public function publicUrl(): string
     {
-        return url('/' . $this->slug);
+        return $this->is_home ? url('/') : url('/' . $this->slug);
     }
 }

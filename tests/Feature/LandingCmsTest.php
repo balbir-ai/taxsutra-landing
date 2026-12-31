@@ -66,10 +66,13 @@ class LandingCmsTest extends TestCase
         $response->assertOk();
         $response->assertSee('datacx-bridge.js', false);
 
-        // 4. DataCX bridge script sends directly without credentials:include and has /datacx-track fallback
+        // 4. DataCX bridge script sends pageview, CTA/button clicks, and forms without credentials:include
         $bridge = $this->get('/datacx-bridge.js');
         $bridge->assertOk();
         $bridge->assertSee('https://cdp.d8a.cx/v1/track', false);
+        $bridge->assertSee('https://cdp.d8a.cx/v1/page', false);
+        $bridge->assertSee('cta_clicked', false);
+        $bridge->assertSee('button_clicked', false);
         $bridge->assertSee("credentials: 'omit'", false);
         $bridge->assertSee('/datacx-track', false);
         $bridge->assertSee("form.getAttribute('id')", false);
@@ -121,8 +124,22 @@ class LandingCmsTest extends TestCase
         $robots->assertSee('Disallow: /admin');
         $robots->assertSee('Sitemap:');
 
-        // 7. Deleting the page removes the file and removes from sitemap
+        // 6b. Setting page as Home Page serves it at '/' and updates sitemap
         $page = Page::where('slug', 'direct-tax-research')->firstOrFail();
+        $this->actingAs($admin)
+            ->put(route('admin.pages.update', $page), [
+                'title' => 'Direct Tax Research',
+                'file_name' => 'direct-tax-research',
+                'is_home' => '1',
+                'is_published' => '1',
+                'include_in_sitemap' => '1',
+            ])
+            ->assertRedirect(route('admin.pages.index'));
+
+        $this->get('/')->assertOk()->assertSee('datacx-bridge.js', false);
+        $this->get('/sitemap.xml')->assertOk()->assertSee('<priority>1.0</priority>', false);
+
+        // 7. Deleting the page removes the file and removes from sitemap
         $this->actingAs($admin)
             ->delete(route('admin.pages.destroy', $page))
             ->assertRedirect(route('admin.pages.index'));

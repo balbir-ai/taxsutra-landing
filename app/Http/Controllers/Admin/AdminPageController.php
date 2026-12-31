@@ -42,6 +42,7 @@ class AdminPageController extends Controller
             'title' => ['required', 'string', 'max:255'],
             'file_name' => ['nullable', 'string', 'max:255'],
             'html_file' => ['required', 'file', 'mimes:html,htm,txt', 'max:10240'],
+            'is_home' => ['nullable', 'boolean'],
             'is_published' => ['nullable', 'boolean'],
             'include_in_sitemap' => ['nullable', 'boolean'],
         ]);
@@ -66,9 +67,15 @@ class AdminPageController extends Controller
         $contents = file_get_contents($request->file('html_file')->getRealPath());
         File::put(base_path('pages' . DIRECTORY_SEPARATOR . $fileName), $contents);
 
+        $isHome = $request->boolean('is_home') || $slug === 'home';
+        if ($isHome) {
+            Page::where('is_home', true)->update(['is_home' => false]);
+        }
+
         Page::create([
             'title' => $validated['title'],
             'slug' => $slug,
+            'is_home' => $isHome,
             'file_name' => $fileName,
             'is_published' => $request->boolean('is_published'),
             'include_in_sitemap' => $request->boolean('include_in_sitemap'),
@@ -76,7 +83,9 @@ class AdminPageController extends Controller
 
         return redirect()
             ->route('admin.pages.index')
-            ->with('status', "Landing page '/{$slug}' created in pages/{$fileName}.");
+            ->with('status', $isHome
+                ? "Home page '/' created in pages/{$fileName}."
+                : "Landing page '/{$slug}' created in pages/{$fileName}.");
     }
 
     public function edit(Page $page): View
@@ -90,6 +99,7 @@ class AdminPageController extends Controller
             'title' => ['required', 'string', 'max:255'],
             'file_name' => ['required', 'string', 'max:255'],
             'html_file' => ['nullable', 'file', 'mimes:html,htm,txt', 'max:10240'],
+            'is_home' => ['nullable', 'boolean'],
             'is_published' => ['nullable', 'boolean'],
             'include_in_sitemap' => ['nullable', 'boolean'],
         ]);
@@ -127,9 +137,15 @@ class AdminPageController extends Controller
             File::move($oldPath, $newPath);
         }
 
+        $isHome = $request->boolean('is_home');
+        if ($isHome) {
+            Page::where('id', '!=', $page->id)->where('is_home', true)->update(['is_home' => false]);
+        }
+
         $page->update([
             'title' => $validated['title'],
             'slug' => $newSlug,
+            'is_home' => $isHome,
             'file_name' => $newFileName,
             'is_published' => $request->boolean('is_published'),
             'include_in_sitemap' => $request->boolean('include_in_sitemap'),

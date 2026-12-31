@@ -30,9 +30,14 @@
                 <tbody>
                     @foreach ($pages as $page)
                         <tr>
-                            <td><strong>{{ $page->title }}</strong></td>
                             <td>
-                                <a href="{{ $page->publicUrl() }}" target="_blank">/{{ $page->slug }} ↗</a>
+                                <strong>{{ $page->title }}</strong>
+                                @if ($page->is_home)
+                                    <span class="badge green" style="margin-left:6px;">HOME</span>
+                                @endif
+                            </td>
+                            <td>
+                                <a href="{{ $page->publicUrl() }}" target="_blank">{{ $page->is_home ? '/' : '/' . $page->slug }} ↗</a>
                             </td>
                             <td><code>pages/{{ $page->file_name }}</code></td>
                             <td>

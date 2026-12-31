@@ -12,9 +12,12 @@ class LandingPageController extends Controller
 {
     public function home(): Response|RedirectResponse
     {
-        $homePage = Page::where('slug', 'home')
+        $homePage = Page::where('is_home', true)
             ->where('is_published', true)
-            ->first();
+            ->first()
+            ?? Page::where('slug', 'home')
+                ->where('is_published', true)
+                ->first();
 
         if ($homePage && File::exists($homePage->filePath())) {
             return $this->renderPage($homePage);

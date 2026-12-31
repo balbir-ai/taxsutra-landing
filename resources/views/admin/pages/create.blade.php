@@ -32,6 +32,11 @@
             </div>
 
             <label class="checkbox-row">
+                <input type="checkbox" name="is_home" value="1" {{ old('is_home') ? 'checked' : '' }}>
+                Set as Home Page (<code>{{ url('/') }}/</code>)
+            </label>
+
+            <label class="checkbox-row">
                 <input type="checkbox" name="is_published" value="1" {{ old('is_published', '1') ? 'checked' : '' }}>
                 Publish page immediately
             </label>

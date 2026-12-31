@@ -5,7 +5,7 @@
     <loc>{{ $page->publicUrl() }}</loc>
     <lastmod>{{ $page->updated_at->toAtomString() }}</lastmod>
     <changefreq>weekly</changefreq>
-    <priority>0.8</priority>
+    <priority>{{ $page->is_home ? '1.0' : '0.8' }}</priority>
   </url>
 @endforeach
 </urlset>
